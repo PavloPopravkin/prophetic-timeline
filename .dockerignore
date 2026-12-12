@@ -1,3 +1,8 @@
 .env
 .env.*
 *.bak*
+# 12.12.2026 QA: docs and agent notes are not part of the public site (express.static serves /app).
+*.md
+agent-harness
+docker-compose.yml
+Dockerfile
