@@ -44,7 +44,11 @@ if (!fs.existsSync(THUMBS_DIR))  fs.mkdirSync(THUMBS_DIR);
 
 // ── Middleware ──────────────────────────────────────────────
 app.use(express.json({ limit: '20mb' }));
-app.use(express.static(ROOT));
+// Only the site itself is public. The whole folder used to be: server.js, docker-compose.yml, admin.html and
+// backups were one GET away (audit 25.12.2026).
+const SITE_FILES = /^\/(index\.html|(scenes|panorama)(\.[a-z0-9_-]+)?\.json|social\/[\w.-]+)?$/i;
+const siteStatic = express.static(ROOT);
+app.use((req, res, next) => (SITE_FILES.test(req.path) ? siteStatic(req, res, next) : next()));
 app.use('/uploads', express.static(UPLOADS_DIR));
 app.use('/thumbs',  express.static(THUMBS_DIR));
 
