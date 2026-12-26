@@ -1316,29 +1316,33 @@ async function resolveProjectName() {
   // 1. Clean URL: /p/:slug
   const pathMatch = location.pathname.match(/^\/p\/([^/]+)/);
   if (pathMatch) {
-    const slug = pathMatch[1];
-    try {
-      const r = await fetch(`/api/resolve-slug/${encodeURIComponent(slug)}`);
-      if (r.ok) return (await r.json()).preset;
-    } catch {}
-    return slug; // fallback: treat slug as preset name
+    const slug = decodeURIComponent(pathMatch[1]);
+    const r = await fetch(`/api/resolve-slug/${encodeURIComponent(slug)}`);
+    if (!r.ok) throw new Error('Cannot resolve project');
+    return (await r.json()).preset;
   }
   // 2. Legacy ?p= param
   const param = new URLSearchParams(location.search).get('p');
-  if (param) return param.replace(/[^a-z0-9_-]/gi, '');
+  if (param) {
+    if (!/^[a-z0-9_-]+$/i.test(param)) throw new Error('Invalid project');
+    return param;
+  }
   // 3. Home project
-  try {
-    const cfg = await fetch('/api/config').then(r => r.json());
-    return cfg.homeProject || 'spiritual';
-  } catch { return 'spiritual'; }
+  return (await readProjectData('/api/config')).homeProject;
+}
+
+async function readProjectData(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Cannot load project');
+  return response.json();
 }
 
 async function fetchScenes() {
   try {
     const project = await resolveProjectName();
     const [d, panoRaw] = await Promise.all([
-      fetch(`/api/scenes/${encodeURIComponent(project)}`).then(r => r.ok ? r.json() : fetch('/api/scenes').then(r => r.json())),
-      fetch(`/api/panorama/${encodeURIComponent(project)}`).then(r => r.json()).catch(() => null),
+      readProjectData(`/api/scenes/${encodeURIComponent(project)}`),
+      readProjectData(`/api/panorama/${encodeURIComponent(project)}`),
     ]);
 
     // scenes.json may carry its own panorama section (legacy inline format)
@@ -1404,8 +1408,9 @@ async function fetchScenes() {
       setEl('panorama-main-title', d.name);
       if (d.subtitle) setEl('panorama-subtitle', d.subtitle);
     }
-  } catch { SCENES = []; PANORAMA = { bg: null, elements: [] }; }
+  } catch { return false; }
   NUM_SCENES = SCENES.length;
+  return true;
 }
 
 // ═══════════════════════════════════════════════
@@ -3333,7 +3338,14 @@ function startLoaderQuotes() {
 async function boot() {
   setLoaderProgress(4);
 
-  await fetchScenes();
+  if (!await fetchScenes()) {
+    _lDone = true;
+    if (window._stopLoaderStars) window._stopLoaderStars();
+    document.getElementById('loader-sub').textContent = 'Project unavailable. Check the link or reload.';
+    document.getElementById('loader-track').hidden = true;
+    document.getElementById('loader-pct').hidden = true;
+    return;
+  }
   setLoaderProgress(10);
 
   // Start cycling scene quotes while images load
@@ -3386,7 +3398,7 @@ async function boot() {
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible') return;
   if (appState !== 'panorama') return; // only refresh when on panorama screen
-  await fetchScenes();
+  if (!await fetchScenes()) return;
   buildPanorama();
   buildNodes();
   layoutNodes();
