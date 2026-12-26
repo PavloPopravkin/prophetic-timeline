@@ -114,11 +114,27 @@ const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 } });
 // Default project shown at root URL (no ?p= param)
 const HOME_PROJECT = process.env.HOME_PROJECT || 'spiritual';
 
+function objectList(value) {
+  return Array.isArray(value) && value.every(item => item && typeof item === 'object' && !Array.isArray(item));
+}
+
+function validScenes(data) {
+  return objectList(data?.scenes) && data.scenes.every(scene =>
+    ['elements', 'mid', 'fg'].every(key => scene[key] == null || objectList(scene[key])));
+}
+
+function validPanorama(data) {
+  return data && typeof data === 'object' && !Array.isArray(data)
+    && ['background', 'bg', 'elements', 'clickAreas'].some(key => key in data)
+    && ['elements', 'clickAreas'].every(key => data[key] === undefined || objectList(data[key]));
+}
+
 app.get('/api/scenes', (_req, res) => {
   try {
     res.json(JSON.parse(fs.readFileSync(SCENES_FILE, 'utf8')));
-  } catch {
-    res.json({ scenes: [] });
+  } catch (e) {
+    if (e.code === 'ENOENT') return res.json({ scenes: [] });
+    res.status(500).json({ error: 'Cannot read scenes' });
   }
 });
 
@@ -139,6 +155,7 @@ app.get('/api/scenes/:name', (req, res) => {
 });
 
 app.put('/api/scenes', basicAuth, (req, res) => {
+  if (!validScenes(req.body)) return res.status(400).json({ error: 'Invalid scenes document' });
   try {
     fs.writeFileSync(SCENES_FILE, JSON.stringify(req.body, null, 2), 'utf8');
     res.json({ ok: true });
@@ -153,8 +170,9 @@ const emptyPanorama = { name: '', background: '', elements: [], clickAreas: [] }
 app.get('/api/panorama', (_req, res) => {
   try {
     res.json(JSON.parse(fs.readFileSync(PANORAMA_FILE, 'utf8')));
-  } catch {
-    res.json(emptyPanorama);
+  } catch (e) {
+    if (e.code === 'ENOENT') return res.json(emptyPanorama);
+    res.status(500).json({ error: 'Cannot read panorama' });
   }
 });
 
@@ -171,6 +189,7 @@ app.get('/api/panorama/:name', (req, res) => {
 });
 
 app.put('/api/panorama', basicAuth, (req, res) => {
+  if (!validPanorama(req.body)) return res.status(400).json({ error: 'Invalid panorama document' });
   try {
     fs.writeFileSync(PANORAMA_FILE, JSON.stringify(req.body, null, 2), 'utf8');
     res.json({ ok: true });
@@ -306,6 +325,7 @@ app.post('/api/presets/:name/set-slug', basicAuth, (req, res) => {
 // The public URL belongs to the destination, independently of the working copy.
 function snapshotScenes(destination) {
   const active = JSON.parse(fs.readFileSync(SCENES_FILE, 'utf8'));
+  if (!validScenes(active)) throw new Error('Invalid scenes document');
   delete active.slug;
   if (fs.existsSync(destination)) {
     const saved = JSON.parse(fs.readFileSync(destination, 'utf8'));
@@ -318,6 +338,12 @@ app.post('/api/presets/:name/load', basicAuth, (req, res) => {
   const scenesFile = path.join(ROOT, `scenes.${req.params.name}.json`);
   if (!fs.existsSync(scenesFile)) return res.status(404).json({ error: 'Not found' });
   try {
+    const panoFile = path.join(ROOT, `panorama.${req.params.name}.json`);
+    const scenes = JSON.parse(fs.readFileSync(scenesFile, 'utf8'));
+    const panorama = fs.existsSync(panoFile) ? JSON.parse(fs.readFileSync(panoFile, 'utf8')) : emptyPanorama;
+    if (!validScenes(scenes) || !validPanorama(panorama)) {
+      return res.status(422).json({ error: 'Invalid project data' });
+    }
     // Auto-save the previous project before switching (if provided)
     const prev = (req.body && req.body.prev || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
     if (prev && prev !== req.params.name) {
@@ -326,11 +352,8 @@ app.post('/api/presets/:name/load', basicAuth, (req, res) => {
       if (fs.existsSync(SCENES_FILE))   snapshotScenes(prevScenes);
       if (fs.existsSync(PANORAMA_FILE)) fs.copyFileSync(PANORAMA_FILE, prevPano);
     }
-    fs.copyFileSync(scenesFile, SCENES_FILE);
-    // Also load matching panorama preset if it exists
-    const panoFile = path.join(ROOT, `panorama.${req.params.name}.json`);
-    if (fs.existsSync(panoFile)) fs.copyFileSync(panoFile, PANORAMA_FILE);
-    else fs.writeFileSync(PANORAMA_FILE, JSON.stringify(emptyPanorama));
+    fs.writeFileSync(SCENES_FILE, JSON.stringify(scenes, null, 2));
+    fs.writeFileSync(PANORAMA_FILE, JSON.stringify(panorama, null, 2));
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -340,6 +363,9 @@ app.post('/api/presets/:name/load', basicAuth, (req, res) => {
 app.post('/api/presets/:name/save', basicAuth, (req, res) => {
   const scenesFile = path.join(ROOT, `scenes.${req.params.name}.json`);
   try {
+    if (!validPanorama(JSON.parse(fs.readFileSync(PANORAMA_FILE, 'utf8')))) {
+      return res.status(422).json({ error: 'Invalid panorama document' });
+    }
     snapshotScenes(scenesFile);
     // Also save current panorama as matching preset
     fs.copyFileSync(PANORAMA_FILE, path.join(ROOT, `panorama.${req.params.name}.json`));

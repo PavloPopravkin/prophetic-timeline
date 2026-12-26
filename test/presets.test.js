@@ -51,7 +51,7 @@ test('creating a normalized duplicate preserves both project files', t => {
 test('public URLs belong to the preset through save, clone and switch', t => {
   const { write, read, call } = fixture(t);
   write('scenes.json', { scenes: [], slug: 'old' });
-  write('panorama.json', {});
+  write('panorama.json', { elements: [] });
   write('scenes.demo.json', { scenes: [] });
   call('post /api/presets/:name/set-slug', 'demo', { slug: 'public' });
   assert.equal(call('post /api/presets/:name/save', 'demo').code, 200);
@@ -86,4 +86,23 @@ test('image search rejects ambiguous parameters before contacting a provider', t
   }
   // With no provider configured a valid query reaches the configuration check.
   assert.equal(search({ source: 'Pixabay', per_page: '12' }), 503);
+});
+
+test('invalid replacement documents leave existing scenes and panorama untouched', t => {
+  const { call, write, read } = fixture(t);
+  write('scenes.json', { scenes: [{ id: 1 }] });
+  write('panorama.json', { background: 'original' });
+  for (const data of [{}, [], { scenes: [null] }, { scenes: [{ elements: 'invalid' }] }]) {
+    assert.equal(call('put /api/scenes', '', data).code, 400);
+  }
+  for (const data of [{}, [], { elements: {} }, { clickAreas: [null] }]) {
+    assert.equal(call('put /api/panorama', '', data).code, 400);
+  }
+  write('scenes.bad.json', { scenes: [] });
+  write('panorama.bad.json', { clickAreas: false });
+  assert.equal(call('post /api/presets/:name/load', 'bad').code, 422);
+  assert.deepEqual(read('scenes.json'), { scenes: [{ id: 1 }] });
+  assert.deepEqual(read('panorama.json'), { background: 'original' });
+  assert.equal(call('put /api/scenes', '', { scenes: [{ mid: [], fg: [] }] }).code, 200);
+  assert.equal(call('put /api/panorama', '', { background: '' }).code, 200);
 });
