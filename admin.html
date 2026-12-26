@@ -2739,10 +2739,10 @@ async function savePanorama() {
     elements:   imageElems.map(el => ({
       id:      el.id,
       src:     el.src,
-      x:       el.x    != null ? el.x    : Math.round(el.px * 100),
-      y:       el.y    != null ? el.y    : Math.round(el.py * 100),
-      width:   el.width != null ? el.width : el.h,
-      sceneId: el.sceneId ?? el.scene_id,
+      x:       el.px * 100,
+      y:       el.py * 100,
+      width:   el.h,
+      sceneId: el.scene_id,
       anim:    el.anim,
     })),
     clickAreas: zoneElems.map(z => ({
