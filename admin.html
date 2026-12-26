@@ -2644,33 +2644,24 @@ let panoStageW = 0, panoStageH = 0;
 // ═══════════════════════════════════════════════════════
 const STORAGE_KEY = 'uuk-active-project';
 const activeProject = localStorage.getItem(STORAGE_KEY);
+let projectReady = false;
 
 async function init() {
   buildFontPicker();
   buildLabelFontSelect();
 
-  // Auto-load the project saved in localStorage (no confirm needed)
-  const savedProject = activeProject;
-  if (savedProject) {
-    try {
-      const r = await fetch(`/api/presets/${encodeURIComponent(savedProject)}/load`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prev: '' }), // no prev on fresh editor load
-      });
-      if (r.ok) {
-        // Update project name and slug display
-        const presets = await (await fetch('/api/presets')).json();
-        const p = presets.find(x => x.name === savedProject);
-        if (p) {
-          if (p.title) { document.getElementById('project-name').value = p.title; projectName = p.title; }
-          setSlugField(p.slug || p.name);
-        }
-      }
-    } catch(_) {}
+  try {
+    if (activeProject) {
+      const r = await fetch(`/api/presets/${encodeURIComponent(activeProject)}/load`, { method: 'POST' });
+      if (!r.ok) throw new Error('Project activation failed');
+    }
+    await loadScenes();
+    projectReady = true;
+  } catch (e) {
+    document.getElementById('no-scene-msg').textContent = 'Project failed to load. Reopen it from Projects.';
+    showToast('Cannot load project. Saving disabled.', 'error');
+    return;
   }
-
-  await loadScenes();
   await loadLibrary();
   renderSidebar();
   if (scenes.length > 0) selectScene(0);
@@ -2680,55 +2671,56 @@ async function init() {
 }
 
 async function loadScenes() {
-  try {
-    const r = await fetch('/api/scenes');
-    const d = await r.json();
-    scenes = d.scenes || [];
-    // Backward compat: merge mid[]+fg[] into elements[]
-    scenes.forEach(sc => {
-      if (!sc.elements) {
-        sc.elements = [...(sc.mid || []), ...(sc.fg || [])];
-      }
-      delete sc.mid; delete sc.fg;
-    });
-    projectName = d.name || (scenes[0] && scenes[0].projectName) || 'Timeline Project';
-    document.getElementById('project-name').value = projectName;
-  } catch(e) { scenes = []; }
+  const r = await fetch(activeProject ? '/api/scenes/' + encodeURIComponent(activeProject) : '/api/scenes');
+  if (!r.ok) throw new Error('Scene load failed');
+  const d = await r.json();
+  if (!Array.isArray(d.scenes)) throw new Error('Invalid scenes');
+  scenes = d.scenes;
+  // Backward compat: merge mid[]+fg[] into elements[]
+  scenes.forEach(sc => {
+    if (!sc.elements) {
+      sc.elements = [...(sc.mid || []), ...(sc.fg || [])];
+    }
+    delete sc.mid; delete sc.fg;
+  });
+  projectName = d.name || (scenes[0] && scenes[0].projectName) || 'Timeline Project';
+  document.getElementById('project-name').value = projectName;
+  setSlugField(d.slug || activeProject);
   await loadPanorama();
 }
 
 async function loadPanorama() {
-  try {
-    const d = await fetch('/api/panorama').then(r => r.json());
-    // panorama.json stores: { background, elements[]{x,y,width,sceneId}, clickAreas[]{x,y,width,height,sceneId} }
-    // admin canvas expects: { bg, elements[] } where images use px/py/h (0-1) and zones use type:'zone' px/py/w/h
-    panorama = {
-      bg: d.background || d.bg || null,
-      elements: [
-        ...(d.elements || []).map(el => {
-          // Already in admin format (has px field)?
-          if (el.px != null) return el;
-          // Convert from panorama.json format
-          return {
-            ...el,
-            px:       el.x / 100,
-            py:       el.y / 100,
-            h:        el.width,        // width% of viewport ≈ h% of stage height
-            scene_id: el.sceneId ?? el.scene_id,
-          };
-        }),
-        ...(d.clickAreas || []).map(ca => ({
-          id:       'pz_' + (ca.sceneId ?? ca.scene_id ?? Date.now()),
-          type:     'zone',
-          px:       (ca.x + ca.width  / 2) / 100,
-          py:       (ca.y + ca.height / 2) / 100,
-          w:        ca.width  / 100,
-          h:        ca.height / 100,
-          scene_id: ca.sceneId ?? ca.scene_id,
-        })),
-      ],
-    };
-  } catch(e) { panorama = { bg: null, elements: [] }; }
+  const r = await fetch(activeProject ? '/api/panorama/' + encodeURIComponent(activeProject) : '/api/panorama');
+  if (!r.ok) throw new Error('Panorama load failed');
+  const d = await r.json();
+  // panorama.json stores: { background, elements[]{x,y,width,sceneId}, clickAreas[]{x,y,width,height,sceneId} }
+  // admin canvas expects: { bg, elements[] } where images use px/py/h (0-1) and zones use type:'zone' px/py/w/h
+  panorama = {
+    bg: d.background || d.bg || null,
+    elements: [
+      ...(d.elements || []).map(el => {
+        // Already in admin format (has px field)?
+        if (el.px != null) return el;
+        // Convert from panorama.json format
+        return {
+          ...el,
+          px:       el.x / 100,
+          py:       el.y / 100,
+          h:        el.width,        // width% of viewport ≈ h% of stage height
+          scene_id: el.sceneId ?? el.scene_id,
+        };
+      }),
+      ...(d.clickAreas || []).map(ca => ({
+        id:       'pz_' + (ca.sceneId ?? ca.scene_id ?? Date.now()),
+        type:     'zone',
+        px:       (ca.x + ca.width  / 2) / 100,
+        py:       (ca.y + ca.height / 2) / 100,
+        w:        ca.width  / 100,
+        h:        ca.height / 100,
+        scene_id: ca.sceneId ?? ca.scene_id,
+      })),
+    ],
+  };
 }
 
 async function savePanorama() {
@@ -2840,7 +2832,7 @@ _slugEl.addEventListener('blur', function() {
 });
 
 async function saveSlug(raw) {
-  if (!activeProject) return;
+  if (!projectReady || !activeProject) return;
   try {
     await fetch(`/api/presets/${encodeURIComponent(activeProject)}/set-slug`, {
       method: 'POST',
@@ -2884,6 +2876,7 @@ function setMode(mode) {
 //  SAVE
 // ═══════════════════════════════════════════════════════
 async function saveScenes() {
+  if (!projectReady) return showToast('Project not loaded. Saving disabled.', 'error');
   const status = document.getElementById('save-status');
   status.textContent = 'Saving...';
   status.className = '';

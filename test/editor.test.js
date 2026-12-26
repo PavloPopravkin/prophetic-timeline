@@ -6,10 +6,10 @@ const vm = require('node:vm');
 const html = fs.readFileSync(require.resolve('../admin.html'), 'utf8');
 function editor(overrides) {
   const context = {
-    projectName: 'Demo', scenes: [], panorama: {}, activeProject: null,
+    projectName: 'Demo', scenes: [], panorama: {}, activeProject: null, projectReady: true,
     localStorage: { getItem: () => null }, ...overrides,
   };
-  const code = [...html.matchAll(/^async function (?:loadPanorama|savePanorama|saveScenes)\(\) \{[\s\S]*?^\}/gm)];
+  const code = [...html.matchAll(/^async function (?:init|loadScenes|loadPanorama|savePanorama|saveScenes)\(\) \{[\s\S]*?^\}/gm)];
   vm.runInNewContext(code.map(m => m[0]).join('\n'), context);
   return context;
 }
@@ -54,5 +54,24 @@ for (const failure of ['/api/scenes', '/api/panorama', '/api/presets/demo/save',
     const expected = ['/api/scenes', '/api/panorama'];
     if (!failure || failure.endsWith('/save')) expected.push('/api/presets/demo/save');
     assert.deepEqual(calls, expected);
+  });
+}
+
+for (const failure of ['/api/presets/demo/load', '/api/scenes/demo', '/api/panorama/demo']) {
+  test('failed ' + failure + ' prevents overwriting the project', async () => {
+    const calls = [];
+    const page = editor({
+      activeProject: 'demo', projectReady: false,
+      buildFontPicker() {}, buildLabelFontSelect() {}, setSlugField() {}, showToast() {},
+      document: { getElementById: () => ({}) },
+      fetch: async url => {
+        calls.push(url);
+        return { ok: url !== failure, json: () => ({ scenes: [] }) };
+      },
+    });
+    await page.init();
+    await page.saveScenes();
+    assert.equal(page.projectReady, false);
+    assert.equal(calls.at(-1), failure);
   });
 }

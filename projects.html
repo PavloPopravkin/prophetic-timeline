@@ -285,17 +285,9 @@ function hideContinue() {
   document.getElementById('continue-banner').style.display = 'none';
 }
 
-async function openProject(name) {
+function openProject(name) {
   if (!name) return;
   try {
-    const prev = localStorage.getItem(STORAGE_KEY) || '';
-    // Pass prev to load so server auto-saves it before switching
-    const r = await fetch(`/api/presets/${encodeURIComponent(name)}/load`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prev }),
-    });
-    if (!r.ok) throw new Error('Load failed');
     localStorage.setItem(STORAGE_KEY, name);
     window.location.href = '/admin/editor';
   } catch (e) {
