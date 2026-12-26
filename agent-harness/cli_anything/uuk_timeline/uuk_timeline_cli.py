@@ -17,6 +17,7 @@ Examples:
 import json
 import shlex
 import sys
+from urllib.parse import urlencode
 import click
 
 from cli_anything.uuk_timeline.core import APIClient, APIError
@@ -828,7 +829,7 @@ def image():
 @click.option("--query", "-q", required=True, help="Search query (in English for best results).")
 @click.option("--source", default="pexels", show_default=True,
               type=click.Choice(["pexels", "pixabay"]), help="Image API to use.")
-@click.option("--per-page", default=10, show_default=True, type=int, help="Max results (1–40).")
+@click.option("--per-page", default=10, show_default=True, type=click.IntRange(1, 40), help="Max results (1–40).")
 @pass_client
 def image_search(client, query, source, per_page):
     """Search free stock images.
@@ -842,7 +843,8 @@ def image_search(client, query, source, per_page):
         uuk-timeline image search -q "angel wings" --source pexels
     """
     try:
-        data = client.get(f"/api/image-search?q={query}&source={source}&per_page={per_page}")
+        params = urlencode({"q": query, "source": source, "per_page": per_page})
+        data = client.get(f"/api/image-search?{params}")
         out(data)
     except APIError as e:
         err(str(e))

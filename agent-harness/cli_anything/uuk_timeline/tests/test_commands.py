@@ -28,3 +28,23 @@ def test_reorder_preserves_the_full_document():
     put.assert_called_once_with("/api/scenes", {
         "name": "Demo", "scenes": [{"id": 2}, {"id": 8, "title": "First"}],
     })
+
+
+def test_search_encodes_the_entire_query():
+    from urllib.parse import parse_qs, urlsplit
+
+    query = "снег & лёд + #1"
+    with patch.object(APIClient, "get", return_value={}) as get:
+        result = CliRunner().invoke(cli, ["image", "search", "-q", query, "--per-page", "3"])
+    assert result.exit_code == 0
+    url = get.call_args.args[0]
+    assert url.isascii() and " " not in url
+    assert parse_qs(urlsplit(url).query) == {"q": [query], "source": ["pexels"], "per_page": ["3"]}
+
+
+@pytest.mark.parametrize("count", ["0", "41"])
+def test_search_validates_result_count(count):
+    with patch.object(APIClient, "get") as get:
+        result = CliRunner().invoke(cli, ["image", "search", "-q", "cloud", "--per-page", count])
+    assert result.exit_code == 2
+    get.assert_not_called()
