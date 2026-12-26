@@ -1,3 +1,4 @@
+const { pipeline } = require('node:stream');
 const express  = require('express');
 const multer   = require('multer');
 const fs       = require('fs');
@@ -538,41 +539,53 @@ function _httpsGet(url, headers, cb) {
 }
 
 // ── API: fetch remote image → uploads ──────────────────────
-app.post('/api/image-fetch', basicAuth, async (req, res) => {
+app.post('/api/image-fetch', basicAuth, (req, res) => {
   const { url, filename } = req.body;
-  if (!url) return res.status(400).json({ error: 'url required' });
+  if (typeof url !== 'string' || (filename != null && typeof filename !== 'string')) {
+    return res.status(400).json({ error: 'Invalid image request' });
+  }
 
-  const ext  = (url.split('?')[0].match(/\.(jpg|jpeg|png|webp|gif)$/i) || ['', '.jpg'])[1].toLowerCase();
-  const safe = (filename || path.basename(url.split('?')[0])).replace(/[^\w.-]/g, '_').replace(/\.[^.]+$/, '');
-  const outName = Date.now() + '_' + safe + ext;
-  const outPath = path.join(UPLOADS_DIR, outName);
-
-  const file = fs.createWriteStream(outPath);
-
-  const doFetch = (fetchUrl, redirects = 0) => {
-    if (redirects > 5) { file.destroy(); return res.status(502).json({ error: 'Too many redirects' }); }
-    const parsedUrl = require('url').parse(fetchUrl);
-    const fetchMod  = fetchUrl.startsWith('https') ? https : http;
-    fetchMod.get(parsedUrl, r => {
-      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
-        return doFetch(r.headers.location, redirects + 1);
+  function download(address, redirects = 0) {
+    if (redirects > 5) return res.status(502).json({ error: 'Too many redirects' });
+    const parsed = new URL(address);
+    const transport = parsed.protocol === 'https:' ? https : http;
+    let received = false;
+    const request = transport.get(parsed, response => {
+      received = true;
+      const status = response.statusCode;
+      if (status !== 200) {
+        response.resume();
+        if (status >= 300 && status < 400 && response.headers.location) {
+          try {
+            return download(new URL(response.headers.location, parsed), redirects + 1);
+          } catch {
+            return res.status(502).json({ error: 'Invalid redirect' });
+          }
+        }
+        return res.status(502).json({ error: `Upstream returned ${status}` });
       }
-      if (r.statusCode !== 200) {
-        file.destroy();
-        return res.status(502).json({ error: `Upstream returned ${r.statusCode}` });
-      }
-      r.pipe(file);
-      file.on('finish', () => {
-        file.close();
+      const ext = parsed.pathname.match(/\.(jpg|jpeg|png|webp|gif)$/i)?.[0].toLowerCase() || '.jpg';
+      const safe = (filename || path.basename(parsed.pathname)).replace(/[^\w.-]/g, '_').replace(/\.[^.]+$/, '');
+      const outName = Date.now() + '_' + safe + ext;
+      const outPath = path.join(UPLOADS_DIR, outName);
+      pipeline(response, fs.createWriteStream(outPath), error => {
+        if (error) {
+          fs.unlink(outPath, () => {});
+          return res.status(502).json({ error: 'Image download failed' });
+        }
         res.json({ ok: true, path: '/uploads/' + outName });
       });
-    }).on('error', e => {
-      file.destroy();
-      fs.unlink(outPath, () => {});
-      res.status(502).json({ error: e.message });
     });
-  };
-  doFetch(url);
+    function requestError() {
+      if (!received) res.status(502).json({ error: 'Image request failed' });
+    }
+    request.once('error', requestError);
+  }
+  try {
+    download(url);
+  } catch {
+    res.status(400).json({ error: 'Invalid image URL' });
+  }
 });
 
 // ── API: name image with Azure OpenAI vision ────────────────

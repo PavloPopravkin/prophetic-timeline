@@ -17,18 +17,18 @@ function fixture(t, modules = {}) {
   }
   const express = Object.assign(() => app, { json() {}, static() {} });
   vm.runInNewContext(fs.readFileSync(require.resolve('../server'), 'utf8'), {
-    __dirname: root, process: { env: {} }, setTimeout(fn) { startup.push(fn); },
+    __dirname: root, URL, process: { env: {} }, setTimeout(fn) { startup.push(fn); },
     require: id => id === 'express' ? express : modules[id] || require(id),
   });
   return {
     startup,
     write: (file, data) => fs.writeFileSync(path.join(root, file), JSON.stringify(data)),
     read: file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')),
-    call(route, name, body = {}) {
+    call(route, name, body = {}, done = () => {}) {
       const res = {
         code: 200,
         status(code) { this.code = code; return this; },
-        json(data) { this.data = data; },
+        json(data) { this.data = data; done(); },
       };
       routes.get(route)({ params: { name, slug: name }, body, query: body }, res);
       return res;
@@ -210,4 +210,39 @@ test('library scans thumbnails once and keeps PNG categories and uploads', t => 
   assert.equal(items[0].thumb, null);
   assert.equal(items[1].path, '/uploads/photo.jpg');
   assert.match(items[1].thumb, /^\/thumbs\//);
+});
+
+test('redirected downloads keep their extension and appear in the library', async t => {
+  const { Readable } = require('node:stream');
+  const { EventEmitter } = require('node:events');
+  const { call } = fixture(t, {
+    https: { get(url, callback) {
+      const redirect = url.pathname === '/start';
+      const response = Object.assign(Readable.from(['image']), {
+        statusCode: redirect ? 302 : 200, headers: redirect ? { location: '/photo.PNG?q=1' } : {},
+      });
+      callback(response);
+      return new EventEmitter();
+    } },
+  });
+  const result = await new Promise(resolve => {
+    const res = call('post /api/image-fetch', '', {
+      url: 'https://example.invalid/start', filename: 'custom',
+    }, () => resolve(res));
+  });
+  assert.equal(result.code, 200);
+  assert.match(result.data.path, /_custom\.png$/);
+  assert.equal(call('get /api/library', '').data[0].path, result.data.path);
+});
+
+test('failed upstream responses leave no library entry', t => {
+  const { EventEmitter } = require('node:events');
+  const { call } = fixture(t, {
+    https: { get(url, callback) {
+      callback({ statusCode: 404, resume() {} });
+      return new EventEmitter();
+    } },
+  });
+  assert.equal(call('post /api/image-fetch', '', { url: 'https://example.invalid/a.png' }).code, 502);
+  assert.equal(call('get /api/library', '').data.length, 0);
 });
