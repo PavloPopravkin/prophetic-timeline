@@ -31,3 +31,14 @@ test('missing public links never request the active copy or replace a loaded pro
   assert.equal(calls.includes('/api/scenes'), false);
   assert.equal(calls.includes('/api/panorama'), false);
 });
+
+for (const file of ['admin.html', 'index.html']) {
+  test(file + ' resolves library paths from root on nested routes', () => {
+    const source = fs.readFileSync(require.resolve('../' + file), 'utf8');
+    const page = {};
+    vm.runInNewContext(source.match(/^function encodePath\(raw\) \{[\s\S]*?^\}/m)[0], page);
+    assert.equal(page.encodePath('art/PNG/snow #1.png'), '/art/PNG/snow%20%231.png');
+    assert.equal(page.encodePath('/uploads/image.png'), '/uploads/image.png');
+    assert.equal(page.encodePath('https://example.org/a.png'), 'https://example.org/a.png');
+  });
+}

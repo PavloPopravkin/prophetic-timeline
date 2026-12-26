@@ -1302,7 +1302,7 @@ function encodePath(raw) {
   if (raw.startsWith('http')) return raw;
   if (raw.startsWith('/'))
     return '/' + raw.slice(1).split('/').map(encodeURIComponent).join('/');
-  return raw.split('/').map(encodeURIComponent).join('/');
+  return '/' + raw.split('/').map(encodeURIComponent).join('/');
 }
 
 let PANORAMA = { bg: null, elements: [] };

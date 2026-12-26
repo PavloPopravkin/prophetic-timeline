@@ -5472,7 +5472,7 @@ window.addEventListener('resize', () => {
 function encodePath(raw) {
   if (!raw) return '';
   if (raw.startsWith('/') || raw.startsWith('http') || raw.startsWith('blob')) return raw;
-  return raw.split('/').map(encodeURIComponent).join('/');
+  return '/' + raw.split('/').map(encodeURIComponent).join('/');
 }
 
 function esc(str) {
