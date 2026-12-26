@@ -355,6 +355,10 @@ app.post('/api/presets/:name/create', basicAuth, (req, res) => {
   const safeName = req.params.name.replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
   if (!safeName) return res.status(400).json({ error: 'Invalid name' });
   const scenesFile = path.join(ROOT, `scenes.${safeName}.json`);
+  const panoFile = path.join(ROOT, `panorama.${safeName}.json`);
+  if (fs.existsSync(scenesFile) || fs.existsSync(panoFile)) {
+    return res.status(409).json({ error: 'Project already exists' });
+  }
   try {
     // Copy current scenes.json as the new preset (or create blank)
     if (fs.existsSync(SCENES_FILE)) {
@@ -363,7 +367,7 @@ app.post('/api/presets/:name/create', basicAuth, (req, res) => {
       fs.writeFileSync(scenesFile, JSON.stringify({ name: req.params.name, scenes: [] }));
     }
     if (fs.existsSync(PANORAMA_FILE)) {
-      fs.copyFileSync(PANORAMA_FILE, path.join(ROOT, `panorama.${safeName}.json`));
+      fs.copyFileSync(PANORAMA_FILE, panoFile);
     }
     res.json({ ok: true, name: safeName });
   } catch (e) {

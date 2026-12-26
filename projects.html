@@ -332,6 +332,7 @@ async function createProject() {
   const safe = raw.replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
   try {
     const r = await fetch(`/api/presets/${encodeURIComponent(safe)}/create`, { method: 'POST' });
+    if (r.status === 409) throw new Error('Project already exists. Choose a different name.');
     if (!r.ok) throw new Error('Create failed');
     localStorage.setItem(STORAGE_KEY, safe);
     window.location.href = '/admin/editor';

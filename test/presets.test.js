@@ -1,0 +1,49 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+
+// Exercise the registered handlers with isolated project files and no listening socket.
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'timeline-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const routes = new Map();
+  const app = { use() {}, listen() {} };
+  for (const method of ['get', 'put', 'post', 'delete']) {
+    app[method] = (url, ...handlers) => routes.set(method + ' ' + url, handlers.at(-1));
+  }
+  const express = Object.assign(() => app, { json() {}, static() {} });
+  vm.runInNewContext(fs.readFileSync(require.resolve('../server'), 'utf8'), {
+    __dirname: root, process: { env: {} }, setTimeout() {},
+    require: id => id === 'express' ? express : require(id),
+  });
+  return {
+    write: (file, data) => fs.writeFileSync(path.join(root, file), JSON.stringify(data)),
+    read: file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')),
+    call(route, name, body = {}) {
+      const res = {
+        code: 200,
+        status(code) { this.code = code; return this; },
+        json(data) { this.data = data; },
+      };
+      routes.get(route)({ params: { name, slug: name }, body }, res);
+      return res;
+    },
+  };
+}
+
+test('creating a normalized duplicate preserves both project files', t => {
+  const { write, read, call } = fixture(t);
+  write('scenes.json', { scenes: [] });
+  write('panorama.json', { elements: [] });
+  write('panorama.a_b.json', { background: 'original' });
+  assert.equal(call('post /api/presets/:name/create', 'A B').code, 409);
+  assert.equal(read('panorama.a_b.json').background, 'original');
+  write('scenes.a_b.json', { name: 'original' });
+  assert.equal(call('post /api/presets/:name/create', 'a_b').code, 409);
+  assert.equal(read('scenes.a_b.json').name, 'original');
+  assert.equal(call('post /api/presets/:name/create', 'new').code, 200);
+  assert.deepEqual(read('panorama.new.json'), { elements: [] });
+});
