@@ -2810,6 +2810,7 @@ function toSlugJS(str) {
 }
 
 let _slugSaveTimer = null;
+let savedSlug = '';
 const _slugEl = document.getElementById('project-slug');
 
 _slugEl.addEventListener('input', function() {
@@ -2828,30 +2829,37 @@ _slugEl.addEventListener('blur', function() {
 });
 
 async function saveSlug(raw) {
-  if (!projectReady || !activeProject) return;
+  if (!projectReady || !activeProject || raw === savedSlug) return;
   try {
-    await fetch(`/api/presets/${encodeURIComponent(activeProject)}/set-slug`, {
+    const response = await fetch(`/api/presets/${encodeURIComponent(activeProject)}/set-slug`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ slug: raw }),
     });
-  } catch(_) {}
+    if (!response.ok) throw new Error(response.status === 409 ? 'Public URL already in use' : 'URL save failed');
+    savedSlug = (await response.json()).slug;
+    updatePreviewLink();
+  } catch (e) {
+    if (_slugEl.value === raw) setSlugField(savedSlug);
+    showToast(e.message, 'error');
+  }
 }
 
 function copyProjectLink() {
-  const slug = document.getElementById('project-slug').value || toSlugJS(projectName);
+  const slug = savedSlug || toSlugJS(projectName);
   const url = location.origin + '/p/' + encodeURIComponent(slug);
   navigator.clipboard.writeText(url).then(() => showToast('Link copied!', 'ok'));
 }
 
 function setSlugField(slug) {
   const el = document.getElementById('project-slug');
+  savedSlug = slug || '';
   el.value = slug || toSlugJS(projectName);
   updatePreviewLink();
 }
 
 function updatePreviewLink() {
-  const slug = document.getElementById('project-slug').value || toSlugJS(projectName);
+  const slug = savedSlug || toSlugJS(projectName);
   document.getElementById('preview-btn').href = '/p/' + encodeURIComponent(slug);
 }
 

@@ -123,3 +123,17 @@ test('named saves take both documents from the same tab and reject deleted targe
   assert.deepEqual(read('panorama.json'), read('panorama.demo.json'));
   assert.deepEqual(read('scenes.json'), read('scenes.demo.json'));
 });
+
+test('project names and custom public URLs share one namespace', t => {
+  const { call, write, read } = fixture(t);
+  write('scenes.a.json', { scenes: [], slug: 'public-url' });
+  write('scenes.b.json', { scenes: [] });
+  const set = 'post /api/presets/:name/set-slug';
+  assert.equal(call(set, 'b', { slug: 'Public URL' }).code, 409);
+  assert.equal(call(set, 'b', { slug: 'a' }).code, 409);
+  assert.equal(call(set, 'a', { slug: 'public-url' }).code, 200);
+  assert.equal(call('post /api/presets/:name/create', 'public-url').code, 409);
+  assert.equal(call('post /api/presets/:name/save', 'public-url').code, 409);
+  assert.equal(read('scenes.b.json').slug, undefined);
+  assert.equal(call(set, 'b', { slug: 'Available URL' }).data.slug, 'available-url');
+});

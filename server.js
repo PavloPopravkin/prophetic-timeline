@@ -289,28 +289,35 @@ app.get('/api/presets', (_req, res) => {
   res.json(files);
 });
 
-// Resolve a public slug → preset name (checks slug field, then preset name)
-app.get('/api/resolve-slug/:slug', (req, res) => {
-  const slug = req.params.slug.replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+function findProject(slug, exclude) {
   const files = fs.readdirSync(ROOT).filter(f => /^scenes\..+\.json$/.test(f));
   for (const f of files) {
     try {
       const data = JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
       const name = f.replace(/^scenes\./, '').replace(/\.json$/, '');
       const fileSlug = data.slug || name;
-      if (fileSlug === slug || name === slug) {
-        return res.json({ preset: name, slug: fileSlug, title: data.name || name });
+      if (name !== exclude && (fileSlug === slug || name === slug)) {
+        return { preset: name, slug: fileSlug, title: data.name || name };
       }
     } catch {}
   }
+  return null;
+}
+
+app.get('/api/resolve-slug/:slug', (req, res) => {
+  const slug = req.params.slug.replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+  const project = findProject(slug, null);
+  if (project) return res.json(project);
   res.status(404).json({ error: 'Not found', slug });
 });
 
 // Set a custom slug for a preset
 app.post('/api/presets/:name/set-slug', basicAuth, (req, res) => {
   const safeName = req.params.name.replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
-  const raw = (req.body.slug || '').trim();
+  if (typeof req.body?.slug !== 'string') return res.status(400).json({ error: 'Invalid slug' });
+  const raw = req.body.slug.trim();
   const slug = raw ? toSlug(raw) : safeName;
+  if (findProject(slug, safeName)) return res.status(409).json({ error: 'Public URL in use' });
   const file = path.join(ROOT, `scenes.${safeName}.json`);
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -367,6 +374,9 @@ app.post('/api/presets/:name/save', basicAuth, (req, res) => {
     if (fromEditor && !fs.existsSync(scenesFile)) {
       return res.status(404).json({ error: 'Project no longer exists' });
     }
+    if (!fromEditor && !fs.existsSync(scenesFile) && findProject(req.params.name, null)) {
+      return res.status(409).json({ error: 'Public URL in use' });
+    }
     const scenes = fromEditor ? req.body.scenes : JSON.parse(fs.readFileSync(SCENES_FILE, 'utf8'));
     const panorama = fromEditor ? req.body.panorama : JSON.parse(fs.readFileSync(PANORAMA_FILE, 'utf8'));
     if (!validScenes(scenes) || !validPanorama(panorama)) {
@@ -402,7 +412,7 @@ app.post('/api/presets/:name/create', basicAuth, (req, res) => {
   if (!safeName) return res.status(400).json({ error: 'Invalid name' });
   const scenesFile = path.join(ROOT, `scenes.${safeName}.json`);
   const panoFile = path.join(ROOT, `panorama.${safeName}.json`);
-  if (fs.existsSync(scenesFile) || fs.existsSync(panoFile)) {
+  if (fs.existsSync(scenesFile) || fs.existsSync(panoFile) || findProject(safeName, null)) {
     return res.status(409).json({ error: 'Project already exists' });
   }
   try {
