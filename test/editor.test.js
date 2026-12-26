@@ -9,7 +9,7 @@ function editor(overrides) {
     projectName: 'Demo', scenes: [], panorama: {}, activeProject: null, projectReady: true,
     localStorage: { getItem: () => null }, ...overrides,
   };
-  const code = [...html.matchAll(/^async function (?:init|loadScenes|loadPanorama|savePanorama|saveScenes)\(\) \{[\s\S]*?^\}/gm)];
+  const code = [...html.matchAll(/^(?:async )?function (?:init|loadScenes|loadPanorama|panoramaDocument|saveScenes)\(\) \{[\s\S]*?^\}/gm)];
   vm.runInNewContext(code.map(m => m[0]).join('\n'), context);
   return context;
 }
@@ -19,17 +19,10 @@ test('saving uses edited image geometry and destination, including scene zero', 
     elements: [{ x: 10, y: 20, width: 30, sceneId: 2 }],
     clickAreas: [{ x: 25, y: 0, width: 50, height: 100, sceneId: 0 }],
   };
-  const writes = [];
-  const page = editor({
-    fetch: async (url, options) => {
-      if (options) writes.push(JSON.parse(options.body));
-      return { ok: true, json: () => data };
-    },
-  });
+  const page = editor({ fetch: async () => ({ ok: true, json: () => data }) });
   await page.loadPanorama();
   Object.assign(page.panorama.elements[0], { px: 0.125, py: 0, h: 42, scene_id: 0 });
-  await page.savePanorama();
-  const [saved] = writes;
+  const saved = JSON.parse(JSON.stringify(page.panoramaDocument()));
   assert.deepEqual(saved.elements, [{ x: 12.5, y: 0, width: 42, sceneId: 0 }]);
   assert.deepEqual(saved.clickAreas, data.clickAreas);
 });
@@ -38,12 +31,14 @@ for (const failure of ['/api/scenes', '/api/panorama', '/api/presets/demo/save',
   test('editor reports ' + (failure || 'successful snapshot') + ' after writes settle', async () => {
     const status = {};
     const calls = [];
+    const named = !failure || failure.endsWith('/save');
     const page = editor({
       document: { getElementById: () => status },
-      activeProject: 'demo',
+      activeProject: named ? 'demo' : null,
       setTimeout() {}, showToast() {},
-      fetch: async url => {
+      fetch: async (url, options) => {
         calls.push(url);
+        if (named) assert.deepEqual(Object.keys(JSON.parse(options.body)), ['scenes', 'panorama']);
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(status.textContent, 'Saving...');
         return { ok: url !== failure };
@@ -51,8 +46,7 @@ for (const failure of ['/api/scenes', '/api/panorama', '/api/presets/demo/save',
     });
     await page.saveScenes();
     assert.equal(status.textContent, failure ? 'Error' : 'Saved');
-    const expected = ['/api/scenes', '/api/panorama'];
-    if (!failure || failure.endsWith('/save')) expected.push('/api/presets/demo/save');
+    const expected = named ? ['/api/presets/demo/save'] : ['/api/scenes', '/api/panorama'];
     assert.deepEqual(calls, expected);
   });
 }

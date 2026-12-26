@@ -323,8 +323,7 @@ app.post('/api/presets/:name/set-slug', basicAuth, (req, res) => {
 });
 
 // The public URL belongs to the destination, independently of the working copy.
-function snapshotScenes(destination) {
-  const active = JSON.parse(fs.readFileSync(SCENES_FILE, 'utf8'));
+function snapshotScenes(destination, active = JSON.parse(fs.readFileSync(SCENES_FILE, 'utf8'))) {
   if (!validScenes(active)) throw new Error('Invalid scenes document');
   delete active.slug;
   if (fs.existsSync(destination)) {
@@ -363,12 +362,23 @@ app.post('/api/presets/:name/load', basicAuth, (req, res) => {
 app.post('/api/presets/:name/save', basicAuth, (req, res) => {
   const scenesFile = path.join(ROOT, `scenes.${req.params.name}.json`);
   try {
-    if (!validPanorama(JSON.parse(fs.readFileSync(PANORAMA_FILE, 'utf8')))) {
-      return res.status(422).json({ error: 'Invalid panorama document' });
+    // The editor sends both documents together. A bodyless CLI save snapshots the working files.
+    const fromEditor = req.body && Object.keys(req.body).length > 0;
+    if (fromEditor && !fs.existsSync(scenesFile)) {
+      return res.status(404).json({ error: 'Project no longer exists' });
     }
-    snapshotScenes(scenesFile);
-    // Also save current panorama as matching preset
-    fs.copyFileSync(PANORAMA_FILE, path.join(ROOT, `panorama.${req.params.name}.json`));
+    const scenes = fromEditor ? req.body.scenes : JSON.parse(fs.readFileSync(SCENES_FILE, 'utf8'));
+    const panorama = fromEditor ? req.body.panorama : JSON.parse(fs.readFileSync(PANORAMA_FILE, 'utf8'));
+    if (!validScenes(scenes) || !validPanorama(panorama)) {
+      return res.status(422).json({ error: 'Invalid project data' });
+    }
+    snapshotScenes(scenesFile, scenes);
+    const panoFile = path.join(ROOT, `panorama.${req.params.name}.json`);
+    fs.writeFileSync(panoFile, JSON.stringify(panorama, null, 2));
+    if (fromEditor) {
+      fs.copyFileSync(scenesFile, SCENES_FILE);
+      fs.copyFileSync(panoFile, PANORAMA_FILE);
+    }
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });

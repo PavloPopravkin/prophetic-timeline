@@ -106,3 +106,20 @@ test('invalid replacement documents leave existing scenes and panorama untouched
   assert.equal(call('put /api/scenes', '', { scenes: [{ mid: [], fg: [] }] }).code, 200);
   assert.equal(call('put /api/panorama', '', { background: '' }).code, 200);
 });
+
+test('named saves take both documents from the same tab and reject deleted targets', t => {
+  const { call, write, read } = fixture(t);
+  const save = 'post /api/presets/:name/save';
+  write('scenes.demo.json', { scenes: [], slug: 'public' });
+  write('scenes.json', { name: 'other', scenes: [] });
+  write('panorama.json', { background: 'other' });
+  const doc = { scenes: { scenes: [{ id: 8 }] }, panorama: { background: 'new' } };
+  assert.equal(call(save, 'deleted', doc).code, 404);
+  assert.equal(call(save, 'demo', { scenes: doc.scenes }).code, 422);
+  assert.equal(read('scenes.json').name, 'other');
+  assert.equal(call(save, 'demo', doc).code, 200);
+  assert.deepEqual(read('scenes.demo.json'), { scenes: [{ id: 8 }], slug: 'public' });
+  assert.deepEqual(read('panorama.demo.json'), { background: 'new' });
+  assert.deepEqual(read('panorama.json'), read('panorama.demo.json'));
+  assert.deepEqual(read('scenes.json'), read('scenes.demo.json'));
+});
