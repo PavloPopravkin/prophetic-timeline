@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 CLI harness for uuk-timeline — Prophetic Timeline web application.
 
@@ -6,7 +5,7 @@ Allows agents to create and manage timelines and panoramas
 via the REST API without using the browser admin UI.
 
 Usage:
-    uuk-timeline [--server URL] [--json] COMMAND [ARGS]
+    uuk-timeline [--server URL] COMMAND [ARGS]
 
 Examples:
     uuk-timeline scenes get
@@ -18,14 +17,14 @@ import json
 import shlex
 import sys
 from urllib.parse import urlencode
-import click
 
+import click
 from cli_anything.uuk_timeline.core import APIClient, APIError
 
 try:
     from cli_anything.uuk_timeline.utils.repl_skin import ReplSkin
     _skin = ReplSkin("uuk-timeline", version="1.0.0")
-except Exception:
+except (ImportError, OSError):
     _skin = None
 
 
@@ -76,7 +75,7 @@ def repl(client):
             pt_session = _skin.create_prompt_session()
         else:
             pt_session = None
-    except Exception:
+    except (OSError, RuntimeError):
         pt_session = None
 
     while True:
@@ -98,11 +97,12 @@ def repl(client):
 
         try:
             args = shlex.split(line)
-            # Re-invoke the CLI in standalone mode so REPL commands work
-            cli.main(args=args, obj=client, standalone_mode=False)
+            # Click builds a new client per invocation. Keep the selected endpoint.
+            if args:
+                cli.main(args=["--server", client.base_url, *args], standalone_mode=False)
         except SystemExit:
             pass
-        except Exception as e:
+        except (click.ClickException, APIError, ValueError, OSError) as e:
             if _skin:
                 _skin.error(str(e))
             else:
