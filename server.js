@@ -440,17 +440,27 @@ app.post('/api/remove-bg', basicAuth, (req, res) => {
 
 // ── API: image search (Pexels / Pixabay proxy) ─────────────
 app.get('/api/image-search', (_req, res) => {
-  const q      = (_req.query.q || '').trim();
-  const source = (_req.query.source || 'pexels').toLowerCase();
-  const limit  = Math.min(parseInt(_req.query.limit) || 80, 80);
-  const page   = Math.max(parseInt(_req.query.page)  || 1, 1);
+  const { q: term, source: provider, limit: count, per_page, page: number, image_type } = _req.query;
+  if ([term, provider, count, per_page, number, image_type].some(v => v !== undefined && typeof v !== 'string')) {
+    return res.status(400).json({ error: 'Expected single search parameters' });
+  }
+  const q = String(term || '').trim();
+  const source = String(provider || 'pexels').toLowerCase();
+  const limit = Number(count ?? per_page ?? 80);
+  const page = Number(number ?? 1);
+  if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(page) || page < 1) {
+    return res.status(400).json({ error: 'Expected positive page and limit' });
+  }
+  if (!['pexels', 'pixabay'].includes(source)) {
+    return res.status(400).json({ error: 'Unknown search source' });
+  }
   if (!q) return res.status(400).json({ error: 'q required' });
 
   if (source === 'pixabay') {
     const key = process.env.PIXABAY_API_KEY;
     if (!key) return res.status(503).json({ error: 'PIXABAY_API_KEY not set' });
-    const imgType = ['all','photo','illustration','vector'].includes(_req.query.image_type) ? _req.query.image_type : 'all';
-    const url = `https://pixabay.com/api/?key=${key}&q=${encodeURIComponent(q)}&image_type=${imgType}&per_page=${limit}&page=${page}&safesearch=true`;
+    const imgType = ['all','photo','illustration','vector'].includes(String(image_type)) ? image_type : 'all';
+    const url = `https://pixabay.com/api/?key=${key}&q=${encodeURIComponent(q)}&image_type=${imgType}&per_page=${Math.min(limit, 80)}&page=${page}&safesearch=true`;
     _httpsGet(url, {}, (err, data) => {
       if (err) return res.status(502).json({ error: err });
       const hits = (data.hits || []).map(h => ({
@@ -464,7 +474,7 @@ app.get('/api/image-search', (_req, res) => {
   } else {
     const key = process.env.PEXELS_API_KEY;
     if (!key) return res.status(503).json({ error: 'PEXELS_API_KEY not set' });
-    const url = `https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=${limit}&page=${page}`;
+    const url = `https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=${Math.min(limit, 80)}&page=${page}`;
     _httpsGet(url, { Authorization: key }, (err, data) => {
       if (err) return res.status(502).json({ error: err });
       const photos = (data.photos || []).map(p => ({

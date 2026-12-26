@@ -28,7 +28,7 @@ function fixture(t) {
         status(code) { this.code = code; return this; },
         json(data) { this.data = data; },
       };
-      routes.get(route)({ params: { name, slug: name }, body }, res);
+      routes.get(route)({ params: { name, slug: name }, body, query: body }, res);
       return res;
     },
   };
@@ -75,4 +75,15 @@ test('a project without panorama never uses the previous background', t => {
   write('panorama.demo.json', { background: 'correct' });
   assert.equal(call('post /api/presets/:name/load', 'demo').code, 200);
   assert.equal(read('panorama.json').background, 'correct');
+});
+
+test('image search rejects ambiguous parameters before contacting a provider', t => {
+  const { call } = fixture(t);
+  const search = query => call('get /api/image-search', '', { q: 'sky', ...query }).code;
+  for (const bad of [{ q: ['one', 'two'] }, { source: {} }, { source: 'other' },
+    { page: '0' }, { limit: '-5' }, { per_page: '2.5' }, { image_type: ['photo'] }]) {
+    assert.equal(search(bad), 400);
+  }
+  // With no provider configured a valid query reaches the configuration check.
+  assert.equal(search({ source: 'Pixabay', per_page: '12' }), 503);
 });
