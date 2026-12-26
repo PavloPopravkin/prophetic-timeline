@@ -305,6 +305,17 @@ app.post('/api/presets/:name/set-slug', basicAuth, (req, res) => {
   }
 });
 
+// The public URL belongs to the destination, independently of the working copy.
+function snapshotScenes(destination) {
+  const active = JSON.parse(fs.readFileSync(SCENES_FILE, 'utf8'));
+  delete active.slug;
+  if (fs.existsSync(destination)) {
+    const saved = JSON.parse(fs.readFileSync(destination, 'utf8'));
+    if (saved.slug) active.slug = saved.slug;
+  }
+  fs.writeFileSync(destination, JSON.stringify(active, null, 2));
+}
+
 app.post('/api/presets/:name/load', basicAuth, (req, res) => {
   const scenesFile = path.join(ROOT, `scenes.${req.params.name}.json`);
   if (!fs.existsSync(scenesFile)) return res.status(404).json({ error: 'Not found' });
@@ -314,7 +325,7 @@ app.post('/api/presets/:name/load', basicAuth, (req, res) => {
     if (prev && prev !== req.params.name) {
       const prevScenes = path.join(ROOT, `scenes.${prev}.json`);
       const prevPano   = path.join(ROOT, `panorama.${prev}.json`);
-      if (fs.existsSync(SCENES_FILE))   fs.copyFileSync(SCENES_FILE,   prevScenes);
+      if (fs.existsSync(SCENES_FILE))   snapshotScenes(prevScenes);
       if (fs.existsSync(PANORAMA_FILE)) fs.copyFileSync(PANORAMA_FILE, prevPano);
     }
     fs.copyFileSync(scenesFile, SCENES_FILE);
@@ -330,7 +341,7 @@ app.post('/api/presets/:name/load', basicAuth, (req, res) => {
 app.post('/api/presets/:name/save', basicAuth, (req, res) => {
   const scenesFile = path.join(ROOT, `scenes.${req.params.name}.json`);
   try {
-    fs.copyFileSync(SCENES_FILE, scenesFile);
+    snapshotScenes(scenesFile);
     // Also save current panorama as matching preset
     fs.copyFileSync(PANORAMA_FILE, path.join(ROOT, `panorama.${req.params.name}.json`));
     res.json({ ok: true });
@@ -362,7 +373,7 @@ app.post('/api/presets/:name/create', basicAuth, (req, res) => {
   try {
     // Copy current scenes.json as the new preset (or create blank)
     if (fs.existsSync(SCENES_FILE)) {
-      fs.copyFileSync(SCENES_FILE, scenesFile);
+      snapshotScenes(scenesFile);
     } else {
       fs.writeFileSync(scenesFile, JSON.stringify({ name: req.params.name, scenes: [] }));
     }

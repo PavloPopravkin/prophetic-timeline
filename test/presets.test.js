@@ -47,3 +47,18 @@ test('creating a normalized duplicate preserves both project files', t => {
   assert.equal(call('post /api/presets/:name/create', 'new').code, 200);
   assert.deepEqual(read('panorama.new.json'), { elements: [] });
 });
+
+test('public URLs belong to the preset through save, clone and switch', t => {
+  const { write, read, call } = fixture(t);
+  write('scenes.json', { scenes: [], slug: 'old' });
+  write('panorama.json', {});
+  write('scenes.demo.json', { scenes: [] });
+  call('post /api/presets/:name/set-slug', 'demo', { slug: 'public' });
+  assert.equal(call('post /api/presets/:name/save', 'demo').code, 200);
+  assert.equal(read('scenes.demo.json').slug, 'public');
+  assert.equal(call('post /api/presets/:name/create', 'copy').code, 200);
+  assert.equal(read('scenes.copy.json').slug, undefined);
+  assert.equal(call('post /api/presets/:name/load', 'copy', { prev: 'demo' }).code, 200);
+  assert.equal(read('scenes.demo.json').slug, 'public');
+  assert.equal(call('get /api/resolve-slug/:slug', 'public').data.preset, 'demo');
+});

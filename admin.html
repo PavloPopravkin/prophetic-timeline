@@ -2643,13 +2643,14 @@ let panoStageW = 0, panoStageH = 0;
 //  INIT
 // ═══════════════════════════════════════════════════════
 const STORAGE_KEY = 'uuk-active-project';
+const activeProject = localStorage.getItem(STORAGE_KEY);
 
 async function init() {
   buildFontPicker();
   buildLabelFontSelect();
 
   // Auto-load the project saved in localStorage (no confirm needed)
-  const savedProject = localStorage.getItem(STORAGE_KEY);
+  const savedProject = activeProject;
   if (savedProject) {
     try {
       const r = await fetch(`/api/presets/${encodeURIComponent(savedProject)}/load`, {
@@ -2663,7 +2664,7 @@ async function init() {
         const p = presets.find(x => x.name === savedProject);
         if (p) {
           if (p.title) { document.getElementById('project-name').value = p.title; projectName = p.title; }
-          setSlugField(p.slug !== p.name ? p.slug : null);
+          setSlugField(p.slug || p.name);
         }
       }
     } catch(_) {}
@@ -2809,8 +2810,7 @@ async function loadPreset(name) {
 // Project name
 document.getElementById('project-name').addEventListener('input', function() {
   projectName = this.value;
-  const slugEl = document.getElementById('project-slug');
-  if (!slugEl._customized) slugEl.value = toSlugJS(this.value);
+  if (!activeProject) _slugEl.value = toSlugJS(this.value);
   updatePreviewLink();
 });
 
@@ -2825,21 +2825,21 @@ let _slugSaveTimer = null;
 const _slugEl = document.getElementById('project-slug');
 
 _slugEl.addEventListener('input', function() {
-  this._customized = true;
   updatePreviewLink();
   clearTimeout(_slugSaveTimer);
   _slugSaveTimer = setTimeout(() => saveSlug(this.value), 800);
 });
 
 _slugEl.addEventListener('blur', function() {
+  clearTimeout(_slugSaveTimer);
   // Normalize on blur
   const clean = toSlugJS(this.value || projectName);
   this.value = clean;
+  updatePreviewLink();
   saveSlug(clean);
 });
 
 async function saveSlug(raw) {
-  const activeProject = localStorage.getItem(STORAGE_KEY);
   if (!activeProject) return;
   try {
     await fetch(`/api/presets/${encodeURIComponent(activeProject)}/set-slug`, {
@@ -2859,7 +2859,6 @@ function copyProjectLink() {
 function setSlugField(slug) {
   const el = document.getElementById('project-slug');
   el.value = slug || toSlugJS(projectName);
-  el._customized = !!slug;
   updatePreviewLink();
 }
 
@@ -2899,7 +2898,6 @@ async function saveScenes() {
     ]);
     if (!r.ok) throw new Error('Scene save failed');
     // Snapshot active files → named preset so /p/:slug stays in sync
-    const activeProject = localStorage.getItem(STORAGE_KEY);
     if (activeProject) {
       const snapshot = await fetch(`/api/presets/${encodeURIComponent(activeProject)}/save`, { method: 'POST' });
       if (!snapshot.ok) throw new Error('Project snapshot failed');
