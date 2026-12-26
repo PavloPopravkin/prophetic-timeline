@@ -2706,7 +2706,7 @@ async function loadPanorama() {
     elements: [
       ...(d.elements || []).map(el => {
         // Already in admin format (has px field)?
-        if (el.px != null) return el;
+        if (el.px != null) return { ...el, scene_id: el.scene_id ?? el.sceneId };
         // Convert from panorama.json format
         return {
           ...el,
@@ -2971,7 +2971,7 @@ function changeSceneOrder(from, to) {
   const [moved] = scenes.splice(from, 1);
   if (to != null) scenes.splice(to, 0, moved);
   for (const el of panorama.elements) {
-    if (el.scene_id != null && el.scene_id >= 0) {
+    if (el.scene_id != null && el.scene_id >= 0 && el.scene_id < previous.length) {
       el.scene_id = scenes.indexOf(previous[el.scene_id]);
     }
   }

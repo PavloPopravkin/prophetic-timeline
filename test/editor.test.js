@@ -16,14 +16,16 @@ function editor(overrides) {
 
 test('saving uses edited image geometry and destination, including scene zero', async () => {
   const data = {
-    elements: [{ x: 10, y: 20, width: 30, sceneId: 2 }],
+    elements: [{ x: 10, y: 20, width: 30, sceneId: 2 }, { px: 0, py: 0.5, h: 12, sceneId: 13 }],
     clickAreas: [{ x: 25, y: 0, width: 50, height: 100, sceneId: 0 }],
   };
   const page = editor({ fetch: async () => ({ ok: true, json: () => data }) });
   await page.loadPanorama();
   Object.assign(page.panorama.elements[0], { px: 0.125, py: 0, h: 42, scene_id: 0 });
   const saved = JSON.parse(JSON.stringify(page.panoramaDocument()));
-  assert.deepEqual(saved.elements, [{ x: 12.5, y: 0, width: 42, sceneId: 0 }]);
+  assert.deepEqual(saved.elements, [
+    { x: 12.5, y: 0, width: 42, sceneId: 0 }, { x: 0, y: 50, width: 12, sceneId: 13 },
+  ]);
   assert.deepEqual(saved.clickAreas, data.clickAreas);
 });
 
@@ -110,18 +112,19 @@ test('scene order, linked zones and image targets stay together across undo and 
   vm.runInNewContext(block('const MAX_HISTORY', '// ── CLIPBOARD') +
     block('function changeSceneOrder', '\n}') + '\n}\nfunction selectScene(i) { activeIdx = i; }', page);
   const links = () => Array.from(page.panorama.elements, el => el.scene_id);
+  page.panorama.elements.push({ scene_id: 13 });
   page.pushHistoryNow();
   page.changeSceneOrder(0, 2);
-  assert.deepEqual(links(), [2, 0, -1]);
+  assert.deepEqual(links(), [2, 0, -1, 13]);
   assert.equal(page.activeIdx, 0);
   page.changeSceneOrder(0);
-  assert.deepEqual(links(), [1, -1, -1]);
+  assert.deepEqual(links(), [1, -1, -1, 13]);
   page.undo();
-  assert.deepEqual(links(), [2, 0, -1]);
+  assert.deepEqual(links(), [2, 0, -1, 13]);
   page.undo();
-  assert.deepEqual(links(), [0, 1, -1]);
+  assert.deepEqual(links(), [0, 1, -1, 13]);
   page.redo();
-  assert.deepEqual(links(), [2, 0, -1]);
+  assert.deepEqual(links(), [2, 0, -1, 13]);
   for (let i = 0; i < 3; i++) page.changeSceneOrder(0);
   assert.equal(page.activeIdx, null);
   page.undo();
