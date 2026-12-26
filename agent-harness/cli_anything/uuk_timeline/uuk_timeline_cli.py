@@ -300,7 +300,11 @@ def scene_reorder(client, scene_ids):
     try:
         data = client.get("/api/scenes")
         scenes_arr = data.get("scenes", [])
-        id_map = {s["id"]: s for s in scenes_arr}
+        id_map = {s.get("id"): s for s in scenes_arr}
+        if None in id_map or len(id_map) != len(scenes_arr):
+            err("Every stored scene must have a unique ID")
+        if len(scene_ids) != len(id_map) or len(set(scene_ids)) != len(scene_ids):
+            err("Provide every scene ID exactly once")
         missing = [sid for sid in scene_ids if sid not in id_map]
         if missing:
             err(f"Unknown scene IDs: {missing}")
