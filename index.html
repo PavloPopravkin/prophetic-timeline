@@ -1347,7 +1347,7 @@ async function fetchScenes() {
     if ((inlinePano.elements || []).length > 0) {
       // Inline format: { bg, elements[{px,py,h,scene_id,type,...}] }
       PANORAMA = inlinePano;
-    } else if (panoRaw && ((panoRaw.elements || []).length > 0 || (panoRaw.clickAreas || []).length > 0)) {
+    } else if (panoRaw && (panoRaw.background || (panoRaw.elements || []).length > 0 || (panoRaw.clickAreas || []).length > 0)) {
       // panorama.json format (admin): convert to frontend format
       PANORAMA = {
         bg: panoRaw.background || null,

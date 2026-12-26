@@ -148,11 +148,13 @@ app.put('/api/scenes', basicAuth, (req, res) => {
 });
 
 // ── API: panorama ───────────────────────────────────────────
+const emptyPanorama = { name: '', background: '', elements: [], clickAreas: [] };
+
 app.get('/api/panorama', (_req, res) => {
   try {
     res.json(JSON.parse(fs.readFileSync(PANORAMA_FILE, 'utf8')));
   } catch {
-    res.json({ name: '', background: '', elements: [], clickAreas: [] });
+    res.json(emptyPanorama);
   }
 });
 
@@ -162,13 +164,9 @@ app.get('/api/panorama/:name', (req, res) => {
   const file = path.join(ROOT, `panorama.${name}.json`);
   try {
     res.json(JSON.parse(fs.readFileSync(file, 'utf8')));
-  } catch {
-    // Fall back to active panorama
-    try {
-      res.json(JSON.parse(fs.readFileSync(PANORAMA_FILE, 'utf8')));
-    } catch {
-      res.json({ name: '', background: '', elements: [], clickAreas: [] });
-    }
+  } catch (e) {
+    if (e.code === 'ENOENT') return res.json(emptyPanorama);
+    res.status(500).json({ error: 'Cannot read panorama' });
   }
 });
 
@@ -332,6 +330,7 @@ app.post('/api/presets/:name/load', basicAuth, (req, res) => {
     // Also load matching panorama preset if it exists
     const panoFile = path.join(ROOT, `panorama.${req.params.name}.json`);
     if (fs.existsSync(panoFile)) fs.copyFileSync(panoFile, PANORAMA_FILE);
+    else fs.writeFileSync(PANORAMA_FILE, JSON.stringify(emptyPanorama));
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });

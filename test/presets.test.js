@@ -62,3 +62,17 @@ test('public URLs belong to the preset through save, clone and switch', t => {
   assert.equal(read('scenes.demo.json').slug, 'public');
   assert.equal(call('get /api/resolve-slug/:slug', 'public').data.preset, 'demo');
 });
+
+test('a project without panorama never uses the previous background', t => {
+  const { write, read, call } = fixture(t);
+  write('scenes.demo.json', { scenes: [] });
+  write('panorama.json', { background: 'other' });
+  const result = call('get /api/panorama/:name', 'demo');
+  assert.equal(result.data.background, '');
+  assert.equal(read('panorama.json').background, 'other');
+  assert.equal(call('post /api/presets/:name/load', 'demo').code, 200);
+  assert.deepEqual(read('panorama.json'), { name: '', background: '', elements: [], clickAreas: [] });
+  write('panorama.demo.json', { background: 'correct' });
+  assert.equal(call('post /api/presets/:name/load', 'demo').code, 200);
+  assert.equal(read('panorama.json').background, 'correct');
+});
