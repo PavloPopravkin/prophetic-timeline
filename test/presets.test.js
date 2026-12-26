@@ -176,3 +176,38 @@ test('large cached thumbnail queues skip existing files without recursive calls'
   startup[0]();
   assert.equal(checks, 15000);
 });
+
+test('library scans thumbnails once and keeps PNG categories and uploads', t => {
+  let lookups = 0;
+  let scans = 0;
+  const entry = (name, dir = false) => ({ name, isDirectory: () => dir, isFile: () => !dir });
+  const { call } = fixture(t, {
+    fs: {
+      ...fs,
+      existsSync() { lookups++; return true; },
+      readdirSync(dir) {
+        switch (path.basename(dir)) {
+          case 'uploads': return ['photo.jpg', 'ignore.txt'];
+          case 'thumbs': {
+            scans++;
+            const src = path.join(path.dirname(dir), 'uploads', 'photo.jpg');
+            return [src.replace(/[^a-zA-Z0-9._-]/g, '_') + '.webp'];
+          }
+          case 'art': return [entry('PNG', true), entry('ignore.png')];
+          case 'PNG': return [entry('star.PNG'), entry('ignore.txt')];
+          default: return [entry('art', true)];
+        }
+      },
+    },
+  });
+  lookups = 0;
+  const items = call('get /api/library', '').data;
+  assert.equal(lookups, 0);
+  assert.equal(scans, 1);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].category, 'art');
+  assert.equal(items[0].subcat, 'PNG');
+  assert.equal(items[0].thumb, null);
+  assert.equal(items[1].path, '/uploads/photo.jpg');
+  assert.match(items[1].thumb, /^\/thumbs\//);
+});

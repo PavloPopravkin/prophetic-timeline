@@ -64,18 +64,24 @@ function thumbName(filePath) {
   return filePath.replace(/[^a-zA-Z0-9._-]/g, '_') + '.webp';
 }
 
+const LIBRARY_ROOT = path.join(ROOT, 'christmas-nativity-vector-illustrations');
+
+function* libraryImages(dir = LIBRARY_ROOT, prefix = '') {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  for (const entry of entries) {
+    const relative = prefix + entry.name;
+    if (entry.isDirectory()) {
+      yield* libraryImages(path.join(dir, entry.name), relative + '/');
+    } else if (entry.isFile() && /\.png$/i.test(entry.name) && relative.includes('/PNG/')) {
+      yield relative;
+    }
+  }
+}
+
 // Pre-generate missing thumbnails in background after startup
 function pregenAllThumbs() {
-  const LIBRARY_ROOT = path.join(ROOT, 'christmas-nativity-vector-illustrations');
-  const files = [];
-  function walk(dir) {
-    try { fs.readdirSync(dir).forEach(e => {
-      const full = path.join(dir, e);
-      if (fs.statSync(full).isDirectory()) walk(full);
-      else if (e.toLowerCase().endsWith('.png') && full.includes('/PNG/')) files.push(full);
-    }); } catch {}
-  }
-  walk(LIBRARY_ROOT);
+  const files = Array.from(libraryImages(), file => path.join(LIBRARY_ROOT, file));
   try { fs.readdirSync(UPLOADS_DIR).filter(f => /\.(png|jpg|jpeg|webp)$/i.test(f)) // skip svg
     .forEach(f => files.push(path.join(UPLOADS_DIR, f))); } catch {}
 
@@ -206,37 +212,14 @@ app.post('/api/upload', basicAuth, upload.single('file'), (req, res) => {
 
 // ── API: browse library ─────────────────────────────────────
 app.get('/api/library', (_req, res) => {
-  const LIBRARY_ROOT = path.join(ROOT, 'christmas-nativity-vector-illustrations');
-  const results = [];
-
-  function walk(dir, relBase) {
-    let entries;
-    try { entries = fs.readdirSync(dir); } catch { return; }
-    for (const entry of entries) {
-      const full    = path.join(dir, entry);
-      const relPath = relBase ? relBase + '/' + entry : entry;
-      const stat    = fs.statSync(full);
-      if (stat.isDirectory()) {
-        walk(full, relPath);
-      } else if (
-        entry.toLowerCase().endsWith('.png') &&
-        relPath.includes('/PNG/')
-      ) {
-        // category = top-level folder name
-        const parts    = relPath.split('/');
-        const category = parts[0];
-        const subcat   = parts.length > 2 ? parts[1] : '';
-        results.push({
-          name:     entry,
-          path:     'christmas-nativity-vector-illustrations/' + relPath,
-          category,
-          subcat,
-        });
-      }
-    }
-  }
-
-  walk(LIBRARY_ROOT, '');
+  const results = Array.from(libraryImages(), relative => {
+    const [category, subcat] = relative.split('/');
+    return {
+      name: path.basename(relative),
+      path: 'christmas-nativity-vector-illustrations/' + relative,
+      category, subcat,
+    };
+  });
 
   // Also include uploaded files
   try {
@@ -247,10 +230,11 @@ app.get('/api/library', (_req, res) => {
   } catch {}
 
   // Attach thumb paths (use pre-generated if available)
+  const thumbnails = new Set(fs.readdirSync(THUMBS_DIR));
   const withThumbs = results.map(item => {
     const absPath = path.join(ROOT, item.path.replace(/^\//, ''));
     const tFile   = thumbName(absPath);
-    const thumb   = fs.existsSync(path.join(THUMBS_DIR, tFile)) ? '/thumbs/' + tFile : null;
+    const thumb   = thumbnails.has(tFile) ? '/thumbs/' + tFile : null;
     return { ...item, thumb };
   });
 
