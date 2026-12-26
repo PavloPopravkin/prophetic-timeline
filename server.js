@@ -64,14 +64,6 @@ function thumbName(filePath) {
   return filePath.replace(/[^a-zA-Z0-9._-]/g, '_') + '.webp';
 }
 
-function makeThumb(absPath, cb) {
-  const tName = thumbName(absPath);
-  const tPath = path.join(THUMBS_DIR, tName);
-  if (fs.existsSync(tPath)) return cb(null, '/thumbs/' + tName);
-  const proc = spawn('python3', ['-c', THUMB_PY, absPath, tPath, '140']);
-  proc.on('close', code => cb(code === 0 ? null : new Error('thumb failed'), '/thumbs/' + tName));
-}
-
 // Pre-generate missing thumbnails in background after startup
 function pregenAllThumbs() {
   const LIBRARY_ROOT = path.join(ROOT, 'christmas-nativity-vector-illustrations');
@@ -88,12 +80,20 @@ function pregenAllThumbs() {
     .forEach(f => files.push(path.join(UPLOADS_DIR, f))); } catch {}
 
   let i = 0;
+  let unavailable = false;
   function next() {
-    if (i >= files.length) return;
-    const f = files[i++];
-    const tPath = path.join(THUMBS_DIR, thumbName(f));
-    if (fs.existsSync(tPath)) { next(); return; }
-    makeThumb(f, () => next());
+    while (!unavailable && i < files.length) {
+      const file = files[i++];
+      const dest = path.join(THUMBS_DIR, thumbName(file));
+      if (fs.existsSync(dest)) continue;
+      const proc = spawn('python3', ['-c', THUMB_PY, file, dest, '140']);
+      proc.once('error', () => {
+        if (!unavailable) console.error('Cannot start Python thumbnail worker');
+        unavailable = true;
+      });
+      proc.once('close', next);
+      return;
+    }
   }
   // Run 4 workers in parallel
   for (let w = 0; w < 4; w++) next();
@@ -476,8 +476,14 @@ app.post('/api/remove-bg', basicAuth, (req, res) => {
 
   let stderr = '';
   const proc = spawn('python3', args, { cwd: ROOT });
+  let failedToStart = false;
+  proc.once('error', () => {
+    failedToStart = true;
+    res.status(503).json({ error: 'Cannot start background removal worker' });
+  });
   proc.stderr.on('data', d => { stderr += d; });
-  proc.on('close', code => {
+  proc.once('close', code => {
+    if (failedToStart) return;
     if (code !== 0 || !fs.existsSync(outPath))
       return res.status(500).json({ error: stderr.split('\n').filter(Boolean).pop() || 'Failed' });
     res.json({ ok: true, path: '/uploads/' + outName });

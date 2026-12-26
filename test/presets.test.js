@@ -6,7 +6,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 // Exercise the registered handlers with isolated project files and no listening socket.
-function fixture(t) {
+function fixture(t, modules = {}) {
+  const startup = [];
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'timeline-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const routes = new Map();
@@ -16,10 +17,11 @@ function fixture(t) {
   }
   const express = Object.assign(() => app, { json() {}, static() {} });
   vm.runInNewContext(fs.readFileSync(require.resolve('../server'), 'utf8'), {
-    __dirname: root, process: { env: {} }, setTimeout() {},
-    require: id => id === 'express' ? express : require(id),
+    __dirname: root, process: { env: {} }, setTimeout(fn) { startup.push(fn); },
+    require: id => id === 'express' ? express : modules[id] || require(id),
   });
   return {
+    startup,
     write: (file, data) => fs.writeFileSync(path.join(root, file), JSON.stringify(data)),
     read: file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')),
     call(route, name, body = {}) {
@@ -136,4 +138,41 @@ test('project names and custom public URLs share one namespace', t => {
   assert.equal(call('post /api/presets/:name/save', 'public-url').code, 409);
   assert.equal(read('scenes.b.json').slug, undefined);
   assert.equal(call(set, 'b', { slug: 'Available URL' }).data.slug, 'available-url');
+});
+
+test('missing Python workers do not crash the server or respond twice', t => {
+  const { EventEmitter } = require('node:events');
+  const workers = [];
+  const { startup, write, call } = fixture(t, {
+    child_process: { spawn() {
+      const proc = Object.assign(new EventEmitter(), { stderr: new EventEmitter() });
+      workers.push(proc);
+      return proc;
+    } },
+  });
+  write('uploads/sample.png', {});
+  startup[0]();
+  const response = call('post /api/remove-bg', '', { src: '/uploads/sample.png' });
+  assert.equal(workers.length, 2);
+  for (const worker of workers) {
+    worker.emit('error', new Error('spawn failed'));
+    worker.emit('close', -2);
+  }
+  assert.equal(response.code, 503);
+});
+
+test('large cached thumbnail queues skip existing files without recursive calls', t => {
+  let checks = 0;
+  const { startup } = fixture(t, {
+    fs: {
+      ...fs,
+      existsSync() { checks++; return true; },
+      readdirSync(dir) {
+        return dir.endsWith('uploads') ? Array.from({ length: 15000 }, (_, i) => i + '.png') : [];
+      },
+    },
+  });
+  checks = 0;
+  startup[0]();
+  assert.equal(checks, 15000);
 });
