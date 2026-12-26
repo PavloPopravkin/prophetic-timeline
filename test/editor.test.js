@@ -32,3 +32,26 @@ test('saving uses edited image geometry and destination, including scene zero', 
   assert.deepEqual(saved.elements, [{ x: 12.5, y: 0, width: 42, sceneId: 0 }]);
   assert.deepEqual(saved.clickAreas, data.clickAreas);
 });
+
+for (const failure of ['/api/scenes', '/api/panorama', '/api/presets/demo/save', null]) {
+  test('editor reports ' + (failure || 'successful snapshot') + ' after writes settle', async () => {
+    const status = {};
+    const calls = [];
+    const page = editor({
+      document: { getElementById: () => status },
+      localStorage: { getItem: () => 'demo' },
+      setTimeout() {}, showToast() {},
+      fetch: async url => {
+        calls.push(url);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(status.textContent, 'Saving...');
+        return { ok: url !== failure };
+      },
+    });
+    await page.saveScenes();
+    assert.equal(status.textContent, failure ? 'Error' : 'Saved');
+    const expected = ['/api/scenes', '/api/panorama'];
+    if (!failure || failure.endsWith('/save')) expected.push('/api/presets/demo/save');
+    assert.deepEqual(calls, expected);
+  });
+}
