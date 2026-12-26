@@ -333,13 +333,6 @@ async function createProject() {
   }
 }
 
-function thumbUrl(name) {
-  // Try to find a background from the preset data
-  const p = presets.find(x => x.name === name);
-  if (p && p.thumb) return p.thumb;
-  return null;
-}
-
 function renderCards() {
   const active = localStorage.getItem(STORAGE_KEY);
   const grid = document.getElementById('cards-grid');

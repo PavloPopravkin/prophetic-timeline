@@ -2761,44 +2761,6 @@ async function loadLibrary() {
   } catch(e) { library = []; }
 }
 
-// ═══════════════════════════════════════════════════════
-//  PRESETS
-// ═══════════════════════════════════════════════════════
-async function loadPresetList() {
-  try {
-    const r = await fetch('/api/presets');
-    const presets = await r.json();
-    const sel = document.getElementById('preset-select');
-    presets.forEach(p => {
-      const opt = document.createElement('option');
-      opt.value = p.name;
-      opt.textContent = p.title;
-      sel.appendChild(opt);
-    });
-  } catch(e) {}
-}
-
-async function loadPreset(name) {
-  if (!name) return;
-  if (!confirm(`Load preset "${name}"? Unsaved changes will be lost.`)) {
-    document.getElementById('preset-select').value = '';
-    return;
-  }
-  try {
-    const r = await fetch(`/api/presets/${encodeURIComponent(name)}/load`, { method: 'POST' });
-    if (!r.ok) throw new Error('Error');
-    await loadScenes(); // also reloads panorama
-    renderSceneList();
-    selectScene(0);
-    if (appMode === 'panorama') renderPanoEditor();
-    showToast('Preset loaded: ' + name, 'ok');
-    document.getElementById('preset-select').value = '';
-  } catch(e) {
-    showToast('Error loading preset', 'error');
-    document.getElementById('preset-select').value = '';
-  }
-}
-
 // Project name
 document.getElementById('project-name').addEventListener('input', function() {
   projectName = this.value;

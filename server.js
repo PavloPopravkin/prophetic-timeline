@@ -110,7 +110,7 @@ setTimeout(pregenAllThumbs, 3000);
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
   filename:    (_req, file, cb) => {
-    const safe = file.originalname.replace(/[^\w.\-]/g, '_');
+    const safe = file.originalname.replace(/[^\w.-]/g, '_');
     cb(null, Date.now() + '_' + safe);
   },
 });
@@ -379,7 +379,7 @@ app.post('/api/presets/:name/save', basicAuth, (req, res) => {
   }
 });
 
-// Save only panorama to a named preset file (called after editing panorama in admin)
+// Save only panorama to a named preset file
 app.post('/api/presets/:name/save-panorama', basicAuth, (req, res) => {
   const safeName = req.params.name.replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
   const destFile = path.join(ROOT, `panorama.${safeName}.json`);
@@ -543,11 +543,10 @@ app.post('/api/image-fetch', basicAuth, async (req, res) => {
   if (!url) return res.status(400).json({ error: 'url required' });
 
   const ext  = (url.split('?')[0].match(/\.(jpg|jpeg|png|webp|gif)$/i) || ['', '.jpg'])[1].toLowerCase();
-  const safe = (filename || path.basename(url.split('?')[0])).replace(/[^\w.\-]/g, '_').replace(/\.[^.]+$/, '');
+  const safe = (filename || path.basename(url.split('?')[0])).replace(/[^\w.-]/g, '_').replace(/\.[^.]+$/, '');
   const outName = Date.now() + '_' + safe + ext;
   const outPath = path.join(UPLOADS_DIR, outName);
 
-  const mod = url.startsWith('https') ? https : http;
   const file = fs.createWriteStream(outPath);
 
   const doFetch = (fetchUrl, redirects = 0) => {
