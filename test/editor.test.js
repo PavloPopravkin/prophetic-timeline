@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const html = fs.readFileSync(require.resolve('../admin.html'), 'utf8');
 function editor(overrides) {
   const context = {
-    projectName: 'Demo', scenes: [], panorama: {}, activeProject: null, projectReady: true,
+    projectName: 'Demo', projectMetadata: {}, structuredClone, scenes: [], panorama: {}, activeProject: null, projectReady: true,
     localStorage: { getItem: () => null }, ...overrides,
   };
   const code = [...html.matchAll(/^(?:async )?function (?:init|loadScenes|loadPanorama|panoramaDocument|saveScenes)\(\) \{[\s\S]*?^\}/gm)];
@@ -128,4 +128,27 @@ test('scene order, linked zones and image targets stay together across undo and 
   assert.equal(page.scenes.length, 1);
   page.redo();
   assert.equal(page.scenes.length, 0);
+});
+
+test('editor round-trips the subtitle and keeps legacy inline panorama edits visible', async () => {
+  const data = {
+    subtitle: 'Intro', scenes: [{ mid: [{ src: 'first' }], fg: [{ src: 'second' }] }],
+    panorama: { bg: '/sky.png', elements: [{ px: 0.1, py: 0.2, h: 20, scene_id: 0 }] },
+  };
+  const writes = [];
+  const page = editor({
+    activeProject: 'demo', document: { getElementById: () => ({}) },
+    setSlugField() {}, setTimeout() {}, showToast() {},
+    fetch: async (url, options) => {
+      if (options) writes.push(JSON.parse(options.body));
+      return { ok: true, json: () => data };
+    },
+  });
+  await page.loadScenes();
+  page.panorama.elements[0].px = 0.5;
+  await page.saveScenes();
+  assert.equal(writes[0].scenes.subtitle, 'Intro');
+  assert.equal(writes[0].scenes.panorama.elements[0].px, 0.5);
+  assert.equal(writes[0].panorama.elements[0].x, 50);
+  assert.deepEqual(writes[0].scenes.scenes[0].elements, [{ src: 'first' }, { src: 'second' }]);
 });
