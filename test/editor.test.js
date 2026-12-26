@@ -75,3 +75,32 @@ for (const failure of ['/api/presets/demo/load', '/api/scenes/demo', '/api/panor
     assert.equal(calls.at(-1), failure);
   });
 }
+
+test('panorama drag moves the visible node and renders do not add stage listeners', () => {
+  const handlers = {};
+  const stage = {
+    style: {}, clientWidth: 1024, clientHeight: 600, querySelectorAll: () => [],
+    appendChild(node) { this.child = node; },
+    addEventListener() { assert.fail('listener on persistent stage during render'); },
+  };
+  const page = {
+    panorama: { elements: [{ px: 0.1, py: 0.2, h: 30, src: 'demo' }] },
+    selPanoEl: null, encodePath: s => s,
+    renderPanoSidebar() {}, updatePanoPropsPanel() {}, updatePanoPropFields() {}, pushHistoryNow() {},
+    document: {
+      getElementById: () => stage,
+      createElement: () => ({
+        style: {}, dataset: {}, appendChild() {},
+        addEventListener(type, fn) { handlers[type] = fn; },
+      }),
+      addEventListener(type, fn) { handlers[type] = fn; }, removeEventListener() {},
+    },
+  };
+  vm.runInNewContext(html.slice(html.indexOf('function renderPanoCanvas'), html.indexOf('function selectPanoEl')), page);
+  page.renderPanoCanvas();
+  page.renderPanoCanvas();
+  handlers.mousedown({ clientX: 0, clientY: 0, preventDefault() {}, stopPropagation() {} });
+  handlers.mousemove({ clientX: 100, clientY: 0 });
+  assert.equal(stage.child.style.left, '200px');
+  handlers.mouseup();
+});

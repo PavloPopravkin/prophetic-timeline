@@ -4433,32 +4433,19 @@ function renderPanoCanvas() {
 
     stage.appendChild(div);
 
-    // Click to select
-    div.addEventListener('click', ev => {
-      ev.stopPropagation();
-      selectPanoEl(i);
-    });
-
-    // Drag to reposition
+    // Keep the dragged node mounted until mouseup.
     div.addEventListener('mousedown', ev => {
       ev.stopPropagation();
-      selectPanoEl(i);
+      selPanoEl = i;
+      renderPanoSidebar();
+      updatePanoPropsPanel();
       startPanoElDrag(ev, i, div);
     });
-  });
-
-  // Click empty stage = deselect
-  stage.addEventListener('click', () => {
-    selPanoEl = null;
-    renderPanoCanvas();
-    renderPanoSidebar();
-    updatePanoPropsPanel();
   });
 }
 
 function startPanoElDrag(e, idx, wrap) {
   const el = panorama.elements[idx];
-  const stage = document.getElementById('pano-stage');
   const startX = e.clientX;
   const startY = e.clientY;
   const startPx = el.px;
@@ -4486,6 +4473,7 @@ function startPanoElDrag(e, idx, wrap) {
   function onUp() {
     document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', onUp);
+    renderPanoCanvas();
   }
   document.addEventListener('mousemove', onMove);
   document.addEventListener('mouseup', onUp);
@@ -4617,6 +4605,9 @@ function deletePanoEl(idx) {
 // Pano stage drop zone
 (function() {
   const panoStage = document.getElementById('pano-stage');
+  panoStage.addEventListener('click', e => {
+    if (e.target === panoStage || e.target.id === 'pano-stage-bg') selectPanoEl(null);
+  });
   panoStage.addEventListener('dragover', e => {
     e.preventDefault();
     e.stopPropagation();
