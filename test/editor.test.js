@@ -104,3 +104,34 @@ test('panorama drag moves the visible node and renders do not add stage listener
   assert.equal(stage.child.style.left, '200px');
   handlers.mouseup();
 });
+
+test('scene order, linked zones and image targets stay together across undo and redo', () => {
+  const page = {
+    scenes: [{ id: 8 }, { id: 4 }, { id: 5 }], activeIdx: 1, appMode: 'scenes',
+    panorama: { elements: [{ scene_id: 0 }, { type: 'zone', scene_id: 1 }, { scene_id: -1 }] },
+    document: { getElementById: () => ({ style: {} }) },
+    clearTimeout, renderSidebar() {}, showPropsEmpty() {}, showToast() {},
+  };
+  const block = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+  vm.runInNewContext(block('const MAX_HISTORY', '// ── CLIPBOARD') +
+    block('function changeSceneOrder', '\n}') + '\n}\nfunction selectScene(i) { activeIdx = i; }', page);
+  const links = () => Array.from(page.panorama.elements, el => el.scene_id);
+  page.pushHistoryNow();
+  page.changeSceneOrder(0, 2);
+  assert.deepEqual(links(), [2, 0, -1]);
+  assert.equal(page.activeIdx, 0);
+  page.changeSceneOrder(0);
+  assert.deepEqual(links(), [1, -1, -1]);
+  page.undo();
+  assert.deepEqual(links(), [2, 0, -1]);
+  page.undo();
+  assert.deepEqual(links(), [0, 1, -1]);
+  page.redo();
+  assert.deepEqual(links(), [2, 0, -1]);
+  for (let i = 0; i < 3; i++) page.changeSceneOrder(0);
+  assert.equal(page.activeIdx, null);
+  page.undo();
+  assert.equal(page.scenes.length, 1);
+  page.redo();
+  assert.equal(page.scenes.length, 0);
+});

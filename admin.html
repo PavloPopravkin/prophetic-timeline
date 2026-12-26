@@ -2272,19 +2272,13 @@ let _histDebounce = null;
 
 function pushHistory() {
   clearTimeout(_histDebounce);
-  _histDebounce = setTimeout(() => {
-    historyStack.splice(historyIdx + 1);
-    historyStack.push(JSON.stringify(scenes));
-    if (historyStack.length > MAX_HISTORY) { historyStack.shift(); }
-    else { historyIdx = historyStack.length - 1; }
-    updateUndoRedoButtons();
-  }, 0);
+  _histDebounce = setTimeout(pushHistoryNow, 0);
 }
 
 function pushHistoryNow() {
   clearTimeout(_histDebounce);
   historyStack.splice(historyIdx + 1);
-  historyStack.push(JSON.stringify(scenes));
+  historyStack.push(JSON.stringify({ scenes, panorama, activeIdx }));
   if (historyStack.length > MAX_HISTORY) { historyStack.shift(); }
   else { historyIdx = historyStack.length - 1; }
   updateUndoRedoButtons();
@@ -2297,29 +2291,37 @@ function updateUndoRedoButtons() {
   if (r) r.disabled = historyIdx >= historyStack.length - 1;
 }
 
-function undo() {
-  if (historyIdx <= 0) return;
-  historyIdx--;
-  scenes = JSON.parse(historyStack[historyIdx]);
+function clearSceneSelection() {
   selEl = null;
   renderSidebar();
-  if (activeIdx !== null && activeIdx >= scenes.length) activeIdx = scenes.length - 1;
-  if (activeIdx !== null && scenes.length > 0) renderStage();
+  document.getElementById('stage').style.display = 'none';
+  document.getElementById('no-scene-msg').style.display = '';
   showPropsEmpty();
+}
+
+function restoreHistory(index) {
+  clearTimeout(_histDebounce);
+  historyIdx = index;
+  ({ scenes, panorama, activeIdx } = JSON.parse(historyStack[index]));
+  selPanoEl = null;
+  if (activeIdx === null) {
+    clearSceneSelection();
+  } else {
+    selectScene(activeIdx);
+  }
+  if (appMode === 'panorama') renderPanoEditor();
   updateUndoRedoButtons();
+}
+
+function undo() {
+  if (historyIdx <= 0) return;
+  restoreHistory(historyIdx - 1);
   showToast('Undo', '');
 }
 
 function redo() {
   if (historyIdx >= historyStack.length - 1) return;
-  historyIdx++;
-  scenes = JSON.parse(historyStack[historyIdx]);
-  selEl = null;
-  renderSidebar();
-  if (activeIdx !== null && activeIdx >= scenes.length) activeIdx = scenes.length - 1;
-  if (activeIdx !== null && scenes.length > 0) renderStage();
-  showPropsEmpty();
-  updateUndoRedoButtons();
+  restoreHistory(historyIdx + 1);
   showToast('Redo', '');
 }
 
@@ -2666,7 +2668,7 @@ async function init() {
   renderSidebar();
   if (scenes.length > 0) selectScene(0);
   // Seed history with initial state after load
-  setTimeout(() => pushHistoryNow(), 50);
+  pushHistoryNow();
   updateUndoRedoButtons();
 }
 
@@ -2870,6 +2872,7 @@ function setMode(mode) {
   document.getElementById('mode-scenes-btn').classList.toggle('active', mode === 'scenes');
   document.getElementById('mode-pano-btn').classList.toggle('active', mode === 'panorama');
   if (mode === 'panorama') renderPanoEditor();
+  else renderStage();
 }
 
 // ═══════════════════════════════════════════════════════
@@ -2947,16 +2950,8 @@ function renderSceneList() {
       card.classList.remove('drag-over');
       const from = parseInt(e.dataTransfer.getData('text/plain'));
       const to = i;
-      if (from !== to) {
-        const [moved] = scenes.splice(from, 1);
-        scenes.splice(to, 0, moved);
-        const newActive = (activeIdx === from) ? to
-          : (activeIdx > from && activeIdx <= to) ? activeIdx - 1
-          : (activeIdx < from && activeIdx >= to) ? activeIdx + 1
-          : activeIdx;
-        activeIdx = newActive;
-        renderSidebar();
-        renderStage();
+      if (Number.isInteger(from) && from >= 0 && from < scenes.length && from !== to) {
+        changeSceneOrder(from, to);
       }
     });
     list.appendChild(card);
@@ -2998,20 +2993,26 @@ function addScene() {
 function deleteScene(e, idx) {
   e.stopPropagation();
   if (!confirm(`Delete scene "${scenes[idx].title}"?`)) return;
-  scenes.splice(idx, 1);
-  if (scenes.length === 0) {
-    activeIdx = null;
-    selEl = null;
-    renderSidebar();
-    document.getElementById('stage').style.display = 'none';
-    document.getElementById('no-scene-msg').style.display = '';
-    showPropsEmpty();
-    return;
+  changeSceneOrder(idx);
+}
+
+// Panorama destinations are zero-based positions, even when scene IDs differ.
+function changeSceneOrder(from, to) {
+  const previous = scenes.slice();
+  const [moved] = scenes.splice(from, 1);
+  if (to != null) scenes.splice(to, 0, moved);
+  for (const el of panorama.elements) {
+    if (el.scene_id != null && el.scene_id >= 0) {
+      el.scene_id = scenes.indexOf(previous[el.scene_id]);
+    }
   }
-  activeIdx = Math.max(0, Math.min(activeIdx, scenes.length - 1));
-  renderSidebar();
-  renderStage();
-  fillSceneInfoRow();
+  const selected = scenes.indexOf(previous[activeIdx]);
+  if (scenes.length) {
+    selectScene(selected >= 0 ? selected : Math.min(from, scenes.length - 1));
+  } else {
+    activeIdx = null;
+    clearSceneSelection();
+  }
   pushHistoryNow();
 }
 
@@ -4473,6 +4474,7 @@ function startPanoElDrag(e, idx, wrap) {
   function onUp() {
     document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', onUp);
+    if (el.px !== startPx || el.py !== startPy) pushHistoryNow();
     renderPanoCanvas();
   }
   document.addEventListener('mousemove', onMove);
@@ -4554,6 +4556,7 @@ function syncPanoElProp(field, value) {
   if (selPanoEl == null || !panorama.elements || selPanoEl >= panorama.elements.length) return;
   const el = panorama.elements[selPanoEl];
   el[field] = value;
+  pushHistory();
 
   const isZone = el.type === 'zone';
   if (field === 'px') {
@@ -4597,6 +4600,7 @@ function syncPanoElProp(field, value) {
 function deletePanoEl(idx) {
   if (idx == null || !panorama.elements) return;
   panorama.elements.splice(idx, 1);
+  pushHistoryNow();
   if (selPanoEl === idx) selPanoEl = null;
   else if (selPanoEl != null && selPanoEl > idx) selPanoEl--;
   renderPanoEditor();
@@ -4668,6 +4672,7 @@ function addPanoElAtPos(src, px, py) {
   };
   panorama.elements.push(newEl);
   selectPanoEl(panorama.elements.length - 1);
+  pushHistoryNow();
 }
 
 function addZoneCentered() {
@@ -4683,6 +4688,7 @@ function addZoneCentered() {
   };
   panorama.elements.push(newZone);
   selectPanoEl(panorama.elements.length - 1);
+  pushHistoryNow();
 }
 
 // ═══════════════════════════════════════════════════════
@@ -4734,6 +4740,7 @@ function confirmModal() {
     selectElement(sc.elements.length - 1);
   } else if (modalCtx === 'pano-bg') {
     panorama.bg = modalSelected;
+    pushHistoryNow();
     renderPanoEditor();
   } else if (modalCtx === 'elem-img') {
     const ed = document.getElementById('elem-content-editor');
@@ -4770,6 +4777,7 @@ function confirmModal() {
     };
     panorama.elements.push(newEl);
     selectPanoEl(panorama.elements.length - 1);
+    pushHistoryNow();
   }
   closeModal();
 }
